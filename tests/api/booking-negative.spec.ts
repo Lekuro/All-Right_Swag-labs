@@ -1,78 +1,69 @@
-import { test, expect } from '@playwright/test';
-import { knownBug } from '../../src/knownBug';
-import { BookingClient, newBooking } from '../../src/api/BookingClient';
+import { test, expect, knownBug } from '../../src/fixtures/api';
+import { env } from '../../src/config';
+import {
+  AUTH_ERROR_REASON,
+  buildBooking,
+  HTTP_STATUS,
+  INVALID_TOKEN,
+  NON_EXISTENT_BOOKING_ID,
+  stayDates,
+  WRONG_PASSWORD,
+} from '../../src/data/booker';
 
-test.describe('Booking API — negative', () => {
-  let api: BookingClient;
-  let token: string;
-  let id: number;
+const wrongCredentials = { username: env.booker.username, password: WRONG_PASSWORD };
 
-  test.beforeEach(async ({ request }) => {
-    api = new BookingClient(request);
-    token = await api.token();
-    id = (await (await api.create(newBooking())).json()).bookingid;
-  });
+test.describe('Booking API: access control', () => {
+  for (const { title, token } of [
+    { title: 'without a token', token: undefined },
+    { title: 'with an invalid token', token: INVALID_TOKEN },
+  ]) {
+    test(`update and delete ${title} are forbidden and change nothing`, async ({ api, booking }) => {
+      const changed = { ...booking.data, firstname: `${booking.data.firstname}-hacked` };
 
-  test.afterEach(async () => {
-    if (id) await api.delete(id, token);
-  });
+      expect((await api.update(booking.id, changed, token)).status()).toBe(HTTP_STATUS.FORBIDDEN);
+      expect((await api.delete(booking.id, token)).status()).toBe(HTTP_STATUS.FORBIDDEN);
 
-  test('update without a token is forbidden and changes nothing', async () => {
-    const before = await (await api.get(id)).json();
+      const current = await api.get(booking.id);
+      expect(current.status()).toBe(HTTP_STATUS.OK);
+      expect(await current.json()).toEqual(booking.data);
+    });
+  }
 
-    const res = await api.update(id, { ...before, firstname: 'Hacker' });
-    expect(res.status()).toBe(403);
-
-    expect(await (await api.get(id)).json()).toEqual(before);
-  });
-
-  test('update and delete with an invalid token are forbidden', async () => {
-    const before = await (await api.get(id)).json();
-
-    expect((await api.update(id, { ...before, firstname: 'Hacker' }, 'not-a-real-token')).status()).toBe(403);
-    expect((await api.delete(id, 'not-a-real-token')).status()).toBe(403);
-
-    const after = await api.get(id);
-    expect(after.status()).toBe(200);
-    expect(await after.json()).toEqual(before);
-  });
-
-  test('wrong credentials do not return a token', async () => {
-    const res = await api.auth({ username: 'admin', password: 'wrong-password' });
-    const body = await res.json();
+  test('wrong credentials do not return a token', async ({ api }) => {
+    const body = await (await api.auth(wrongCredentials)).json();
 
     expect(body).not.toHaveProperty('token');
-    expect(body.reason).toBe('Bad credentials');
+    expect(body.reason).toBe(AUTH_ERROR_REASON);
   });
 
-  test('getting a non-existent booking returns 404', async () => {
-    expect((await api.get(999_999_999)).status()).toBe(404);
+  test('a non-existent booking returns 404', async ({ api }) => {
+    expect((await api.get(NON_EXISTENT_BOOKING_ID)).status()).toBe(HTTP_STATUS.NOT_FOUND);
   });
 });
 
-// Known bugs — tests assert the CORRECT contract and are marked knownBug().
-// If the API gets fixed, Playwright reports "expected to fail but passed".
-test.describe('Booking API — known bugs', () => {
-  test('BUG-API-01: wrong credentials must return 401, not 200', async ({ request }) => {
-    knownBug('BUG-API-01', '/auth returns 200 OK with {"reason":"Bad credentials"}');
-    const res = await new BookingClient(request).auth({ username: 'admin', password: 'wrong-password' });
-    expect(res.status()).toBe(401);
+test.describe('Booking API: input validation', () => {
+  test('wrong credentials return 401', knownBug('BUG-API-01', '/auth returns 200 OK with "Bad credentials"'), async ({ api }) => {
+    expect((await api.auth(wrongCredentials)).status()).toBe(HTTP_STATUS.UNAUTHORIZED);
   });
 
-  test('BUG-API-02: creating a booking with missing required fields must return 400, not 500', async ({ request }) => {
-    knownBug('BUG-API-02', 'server answers 500 Internal Server Error');
-    const res = await new BookingClient(request).create({ firstname: 'OnlyName' });
-    expect(res.status()).toBe(400);
-  });
+  test(
+    'a booking with missing required fields returns 400',
+    knownBug('BUG-API-02', 'server answers 500 Internal Server Error'),
+    async ({ api }) => {
+      const { firstname } = buildBooking();
+      expect((await api.create({ firstname })).status()).toBe(HTTP_STATUS.BAD_REQUEST);
+    },
+  );
 
-  test('BUG-API-03: checkout before checkin must be rejected', async ({ request }) => {
-    knownBug('BUG-API-03', 'booking with checkout < checkin is created (200)');
-    const api = new BookingClient(request);
-    const res = await api.create(newBooking({ bookingdates: { checkin: '2027-05-10', checkout: '2027-05-01' } }));
-    if (res.ok()) {
-      // clean up the invalid booking that should never have been created
-      await api.delete((await res.json()).bookingid, await api.token());
-    }
-    expect(res.status()).toBe(400);
-  });
+  test(
+    'a booking with checkout before checkin returns 400',
+    knownBug('BUG-API-03', 'booking with checkout before checkin is created'),
+    async ({ api, cleanup }) => {
+      const { checkin, checkout } = stayDates();
+      const response = await api.create(buildBooking({ bookingdates: { checkin: checkout, checkout: checkin } }));
+      if (response.ok()) cleanup.add((await response.json()).bookingid);
+
+      expect(response.status()).toBe(HTTP_STATUS.BAD_REQUEST);
+    },
+  );
 });

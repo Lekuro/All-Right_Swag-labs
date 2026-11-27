@@ -1,53 +1,49 @@
-import { test, expect } from '../../src/fixtures';
-import { PRODUCTS } from '../../src/data/users';
+import { test, expect } from '../../src/fixtures/ui';
+import { CATALOG, PRODUCTS, SORT_OPTIONS } from '../../src/data/saucedemo';
 
-const catalog = Object.values(PRODUCTS);
+const byName = (a: string, b: string) => a.localeCompare(b);
+const byNumber = (a: number, b: number) => a - b;
 
 test.describe('Catalog', () => {
-  test('shows all 6 products with expected names and prices, sorted A→Z by default', async ({ loggedIn }) => {
-    await expect(loggedIn.sortSelect).toHaveValue('az');
-
-    const expectedNames = catalog.map((p) => p.name).sort((a, b) => a.localeCompare(b));
-    expect(await loggedIn.names()).toEqual(expectedNames);
-
-    const byName = new Map<string, number>(catalog.map((p) => [p.name, p.price]));
-    const names = await loggedIn.names();
-    const prices = await loggedIn.prices();
-    names.forEach((name, i) => expect.soft(prices[i], `price of ${name}`).toBe(byName.get(name)));
+  test.beforeEach(async ({ inventoryPage }) => {
+    await inventoryPage.open();
   });
 
-  test('product details page matches the catalog card', async ({ page, loggedIn }) => {
-    const { name, price } = PRODUCTS.fleeceJacket;
-    await page.getByTestId('inventory-item-name').filter({ hasText: name }).click();
+  test('lists every product with its price, sorted by name by default', async ({ inventoryPage }) => {
+    const expected = [...CATALOG].sort((a, b) => byName(a.name, b.name));
 
-    await expect(page).toHaveURL(/inventory-item\.html\?id=\d+/);
-    await expect(page.getByTestId('inventory-item-name')).toHaveText(name);
-    await expect(page.getByTestId('inventory-item-price')).toHaveText(`$${price}`);
-
-    await page.getByTestId('back-to-products').click();
-    await expect(loggedIn.items).toHaveCount(6);
-  });
-});
-
-test.describe('Sorting', () => {
-  test('Name (Z to A) reverses alphabetical order', async ({ loggedIn }) => {
-    await loggedIn.sortBy('za');
-
-    const names = await loggedIn.names();
-    expect(names).toEqual([...names].sort((a, b) => b.localeCompare(a)));
-    await expect(loggedIn.activeSortOption).toHaveText('Name (Z to A)');
+    await expect(inventoryPage.sortSelect).toHaveValue(SORT_OPTIONS.nameAsc.value);
+    expect(await inventoryPage.itemList.nameTexts()).toEqual(expected.map((p) => p.name));
+    expect(await inventoryPage.itemList.priceValues()).toEqual(expected.map((p) => p.price));
   });
 
-  for (const { option, label, compare } of [
-    { option: 'lohi' as const, label: 'Price (low to high)', compare: (a: number, b: number) => a - b },
-    { option: 'hilo' as const, label: 'Price (high to low)', compare: (a: number, b: number) => b - a },
-  ]) {
-    test(`${label} orders products by price`, async ({ loggedIn }) => {
-      await loggedIn.sortBy(option);
+  test('product page shows the same name and price as the catalog card', async ({ inventoryPage, productPage }) => {
+    const product = PRODUCTS.fleeceJacket;
 
-      const prices = await loggedIn.prices();
-      expect(prices).toEqual([...prices].sort(compare));
-      expect(prices).toHaveLength(6);
+    await inventoryPage.itemList.open(product.name);
+
+    await productPage.expectOpened();
+    await expect(productPage.name).toHaveText(product.name);
+    expect(await productPage.itemList.priceValues()).toEqual([product.price]);
+
+    await productPage.backButton.click();
+    await inventoryPage.expectOpened();
+  });
+
+  const names = CATALOG.map((p) => p.name);
+  const prices = CATALOG.map((p) => p.price);
+  const sortCases = [
+    { option: SORT_OPTIONS.nameDesc, read: 'nameTexts', expected: [...names].sort((a, b) => byName(b, a)) },
+    { option: SORT_OPTIONS.priceAsc, read: 'priceValues', expected: [...prices].sort(byNumber) },
+    { option: SORT_OPTIONS.priceDesc, read: 'priceValues', expected: [...prices].sort((a, b) => byNumber(b, a)) },
+  ] as const;
+
+  for (const { option, read, expected } of sortCases) {
+    test(`sorts by ${option.label}`, async ({ inventoryPage }) => {
+      await inventoryPage.sortBy(option);
+
+      expect(await inventoryPage.itemList[read]()).toEqual(expected);
+      await expect(inventoryPage.activeSortOption).toHaveText(option.label);
     });
   }
 });

@@ -1,82 +1,47 @@
 import { type APIRequestContext, type APIResponse } from '@playwright/test';
+import { env } from '../config';
+import { ENDPOINTS, type Booking } from '../data/booker';
 
-export interface BookingDates {
-  checkin: string; // YYYY-MM-DD
-  checkout: string;
+export interface Credentials {
+  username: string;
+  password: string;
 }
 
-export interface Booking {
-  firstname: string;
-  lastname: string;
-  totalprice: number;
-  depositpaid: boolean;
-  bookingdates: BookingDates;
-  additionalneeds?: string;
-}
-
-export interface CreatedBooking {
-  bookingid: number;
-  booking: Booking;
-}
-
-// Public demo credentials from the restful-booker docs; overridable for other environments.
-export const ADMIN = {
-  username: process.env.BOOKER_USER ?? 'admin',
-  password: process.env.BOOKER_PASSWORD ?? 'password123',
-};
+const ADMIN: Credentials = { username: env.booker.username, password: env.booker.password };
 
 /** Thin wrapper over restful-booker. Returns raw responses so tests assert status codes themselves. */
 export class BookingClient {
   constructor(private readonly request: APIRequestContext) {}
 
-  auth(credentials = ADMIN): Promise<APIResponse> {
-    return this.request.post('/auth', { data: credentials });
+  auth(credentials: Credentials = ADMIN): Promise<APIResponse> {
+    return this.request.post(ENDPOINTS.auth, { data: credentials });
   }
 
-  async token(credentials = ADMIN): Promise<string> {
-    const res = await this.auth(credentials);
-    const body = await res.json();
-    if (!body.token) throw new Error(`Auth failed: ${res.status()} ${JSON.stringify(body)}`);
+  async token(credentials: Credentials = ADMIN): Promise<string> {
+    const body = await (await this.auth(credentials)).json();
+    if (!body.token) throw new Error(`Auth failed: ${JSON.stringify(body)}`);
     return body.token;
   }
 
-  create(booking: Partial<Booking> | Record<string, unknown>): Promise<APIResponse> {
-    return this.request.post('/booking', { data: booking });
+  create(booking: Partial<Booking>): Promise<APIResponse> {
+    return this.request.post(ENDPOINTS.booking, { data: booking });
   }
 
   get(id: number): Promise<APIResponse> {
-    return this.request.get(`/booking/${id}`);
+    return this.request.get(ENDPOINTS.bookingById(id));
   }
 
-  listIds(filter: Record<string, string> = {}): Promise<APIResponse> {
-    return this.request.get('/booking', { params: filter });
+  findIds(filter: Pick<Booking, 'firstname' | 'lastname'>): Promise<APIResponse> {
+    return this.request.get(ENDPOINTS.booking, { params: filter });
   }
 
   update(id: number, booking: Booking, token?: string): Promise<APIResponse> {
-    return this.request.put(`/booking/${id}`, { data: booking, headers: authHeader(token) });
-  }
-
-  patch(id: number, fields: Partial<Booking>, token?: string): Promise<APIResponse> {
-    return this.request.patch(`/booking/${id}`, { data: fields, headers: authHeader(token) });
+    return this.request.put(ENDPOINTS.bookingById(id), { data: booking, headers: authHeader(token) });
   }
 
   delete(id: number, token?: string): Promise<APIResponse> {
-    return this.request.delete(`/booking/${id}`, { headers: authHeader(token) });
+    return this.request.delete(ENDPOINTS.bookingById(id), { headers: authHeader(token) });
   }
 }
 
 const authHeader = (token?: string): Record<string, string> => (token ? { Cookie: `token=${token}` } : {});
-
-/** Unique booking so parallel runs and other users of the shared demo API never collide. */
-export function newBooking(overrides: Partial<Booking> = {}): Booking {
-  const tag = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-  return {
-    firstname: 'QA',
-    lastname: `Auto-${tag}`,
-    totalprice: 150,
-    depositpaid: true,
-    bookingdates: { checkin: '2027-03-01', checkout: '2027-03-05' },
-    additionalneeds: 'Breakfast',
-    ...overrides,
-  };
-}

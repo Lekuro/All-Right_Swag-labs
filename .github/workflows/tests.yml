@@ -18,6 +18,15 @@ jobs:
       fail-fast: false
       matrix:
         project: [ui, api]
+    # Same names as .env.example. Credentials are repository secrets (Settings → Secrets and variables → Actions).
+    env:
+      UI_BASE_URL: https://www.saucedemo.com
+      API_BASE_URL: https://restful-booker.herokuapp.com
+      SAUCE_STANDARD_USER: ${{ secrets.SAUCE_STANDARD_USER }}
+      SAUCE_LOCKED_OUT_USER: ${{ secrets.SAUCE_LOCKED_OUT_USER }}
+      SAUCE_PASSWORD: ${{ secrets.SAUCE_PASSWORD }}
+      BOOKER_USERNAME: ${{ secrets.BOOKER_USERNAME }}
+      BOOKER_PASSWORD: ${{ secrets.BOOKER_PASSWORD }}
     steps:
       - uses: actions/checkout@v4
 

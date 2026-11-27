@@ -1,20 +1,26 @@
 import { defineConfig, devices } from '@playwright/test';
+import { AUTH_STATE_PATH, env } from './src/config';
 
 const isCI = !!process.env.CI;
 
+const browser = {
+  ...devices['Desktop Chrome'],
+  baseURL: env.uiBaseUrl,
+  testIdAttribute: 'data-test',
+};
+
+const loggedInBrowser = { ...browser, storageState: AUTH_STATE_PATH };
+
 export default defineConfig({
-  testDir: './tests',
   fullyParallel: true,
   forbidOnly: isCI,
-  // Both targets are public demo services; one retry in CI absorbs network flakiness
-  // without hiding real failures (a retried pass is reported as "flaky").
+  // Both targets are public demo services: one retry in CI absorbs network blips,
+  // and a retried pass is still reported as "flaky", so real failures stay visible.
   retries: isCI ? 1 : 0,
   workers: isCI ? 2 : undefined,
-  timeout: 30_000,
-  expect: { timeout: 5_000 },
   reporter: [
     ['list'],
-    ['html', { open: 'never', outputFolder: 'playwright-report' }],
+    ['html', { open: 'never' }],
     ['junit', { outputFile: 'test-results/junit.xml' }],
   ],
   use: {
@@ -23,31 +29,13 @@ export default defineConfig({
     video: 'retain-on-failure',
   },
   projects: [
-    {
-      name: 'ui',
-      testDir: './tests/ui',
-      use: {
-        ...devices['Desktop Chrome'],
-        baseURL: 'https://www.saucedemo.com',
-        testIdAttribute: 'data-test',
-      },
-    },
+    { name: 'setup', testDir: './tests/setup', testMatch: /.*\.setup\.ts/, use: browser },
+    { name: 'ui', testDir: './tests/ui', dependencies: ['setup'], use: loggedInBrowser },
     {
       name: 'api',
       testDir: './tests/api',
-      use: {
-        baseURL: 'https://restful-booker.herokuapp.com',
-        extraHTTPHeaders: { Accept: 'application/json' },
-      },
+      use: { baseURL: env.apiBaseUrl, extraHTTPHeaders: { Accept: 'application/json' } },
     },
-    {
-      name: 'generated',
-      testDir: './generator/output',
-      use: {
-        ...devices['Desktop Chrome'],
-        baseURL: 'https://www.saucedemo.com',
-        testIdAttribute: 'data-test',
-      },
-    },
+    { name: 'generated', testDir: './generator/output', dependencies: ['setup'], use: loggedInBrowser },
   ],
 });

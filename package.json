@@ -9,7 +9,7 @@
     "test:ui": "playwright test --project=ui",
     "test:api": "playwright test --project=api",
     "test:headed": "playwright test --project=ui --headed",
-    "test:bugs": "cross-env SHOW_BUGS=1 playwright test --grep BUG-",
+    "test:bugs": "cross-env RUN_KNOWN_BUGS=1 playwright test --grep @known-bug",
     "test:generated": "playwright test --project=generated",
     "report": "playwright show-report",
     "typecheck": "tsc --noEmit",

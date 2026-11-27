@@ -1,56 +1,59 @@
-import { test, expect } from '../../src/fixtures';
-import { PASSWORD, USERS } from '../../src/data/users';
+import { test, expect } from '../../src/fixtures/ui';
+import { env, NO_AUTH } from '../../src/config';
+import { CATALOG, MESSAGES, PAGE_TITLES, ROUTES, WRONG_PASSWORD } from '../../src/data/saucedemo';
 
 test.describe('Login', () => {
-  test('standard_user logs in and lands on the product catalog', async ({ page, loginPage, inventoryPage }) => {
-    await loginPage.open();
-    await loginPage.login(USERS.standard, PASSWORD);
+  test.use({ storageState: NO_AUTH });
 
-    await expect(page).toHaveURL(/\/inventory\.html$/);
-    await expect(inventoryPage.title).toHaveText('Products');
-    await expect(inventoryPage.items).toHaveCount(6);
+  test.beforeEach(async ({ loginPage }) => {
+    await loginPage.open();
   });
 
-  test('logout returns to login page and protects the catalog again', async ({ page, loggedIn, loginPage }) => {
-    await page.getByRole('button', { name: 'Open Menu' }).click();
-    await page.getByTestId('logout-sidebar-link').click();
-    await expect(loginPage.loginButton).toBeVisible();
+  test('standard user logs in and sees the product catalog', async ({ loginPage, inventoryPage }) => {
+    await loginPage.login(env.sauce.standardUser, env.sauce.password);
 
-    await loggedIn.open();
-    await expect(page).toHaveURL(/saucedemo\.com\/$/);
-    await expect(loginPage.error).toHaveText(
-      "Epic sadface: You can only access '/inventory.html' when you are logged in.",
-    );
+    await inventoryPage.expectOpened();
+    await expect(inventoryPage.title).toHaveText(PAGE_TITLES.inventory);
+    await expect(inventoryPage.itemList.items).toHaveCount(CATALOG.length);
+  });
+
+  test('locked-out user is rejected', async ({ loginPage }) => {
+    await loginPage.login(env.sauce.lockedOutUser, env.sauce.password);
+
+    await expect(loginPage.error).toHaveText(MESSAGES.lockedOut);
+    await loginPage.expectOpened();
+  });
+
+  const invalidLogins = [
+    { title: 'empty username', username: '', password: env.sauce.password, error: MESSAGES.usernameRequired },
+    { title: 'empty password', username: env.sauce.standardUser, password: '', error: MESSAGES.passwordRequired },
+    { title: 'wrong password', username: env.sauce.standardUser, password: WRONG_PASSWORD, error: MESSAGES.invalidCredentials },
+  ];
+
+  for (const { title, username, password, error } of invalidLogins) {
+    test(`shows an error for ${title}`, async ({ loginPage }) => {
+      await loginPage.login(username, password);
+
+      await expect(loginPage.error).toHaveText(error);
+      await loginPage.expectOpened();
+    });
+  }
+
+  test('catalog is not reachable without a session', async ({ loginPage, inventoryPage }) => {
+    await inventoryPage.open();
+
+    await loginPage.expectOpened();
+    await expect(loginPage.error).toHaveText(MESSAGES.loginRequired(ROUTES.inventory));
   });
 });
 
-test.describe('Login — negative', () => {
-  test('locked_out_user is rejected with a clear message', async ({ page, loginPage }) => {
-    await loginPage.open();
-    await loginPage.login(USERS.lockedOut, PASSWORD);
+test.describe('Logout', () => {
+  test('logout ends the session', async ({ loginPage, inventoryPage }) => {
+    await inventoryPage.open();
+    await inventoryPage.header.logout();
+    await loginPage.expectOpened();
 
-    await expect(loginPage.error).toHaveText('Epic sadface: Sorry, this user has been locked out.');
-    await expect(page).not.toHaveURL(/inventory/);
+    await inventoryPage.open();
+    await expect(loginPage.error).toHaveText(MESSAGES.loginRequired(ROUTES.inventory));
   });
-
-  const invalid = [
-    { title: 'empty username', user: '', pass: PASSWORD, message: 'Epic sadface: Username is required' },
-    { title: 'empty password', user: USERS.standard, pass: '', message: 'Epic sadface: Password is required' },
-    {
-      title: 'wrong password',
-      user: USERS.standard,
-      pass: 'wrong_sauce',
-      message: 'Epic sadface: Username and password do not match any user in this service',
-    },
-  ];
-
-  for (const c of invalid) {
-    test(`shows validation error for ${c.title}`, async ({ page, loginPage }) => {
-      await loginPage.open();
-      await loginPage.login(c.user, c.pass);
-
-      await expect(loginPage.error).toHaveText(c.message);
-      await expect(page).not.toHaveURL(/inventory/);
-    });
-  }
 });

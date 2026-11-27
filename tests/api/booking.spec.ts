@@ -1,81 +1,48 @@
-import { test, expect } from '@playwright/test';
-import { BookingClient, newBooking, type Booking } from '../../src/api/BookingClient';
+import { test, expect } from '../../src/fixtures/api';
+import { buildBooking, buildUpdate, HTTP_STATUS } from '../../src/data/booker';
 
-test.describe('Booking CRUD flow', () => {
-  let createdId: number | undefined;
-  let cleanupToken: string | undefined;
+test('booking lifecycle: auth → create → update → delete → gone', async ({ api, cleanup }) => {
+  const original = buildBooking();
+  const updated = buildUpdate(original);
+  const byName = { firstname: original.firstname, lastname: original.lastname };
 
-  test.afterEach(async ({ request }) => {
-    // Safety net: if the flow failed midway, don't leave garbage in the shared demo API.
-    if (createdId && cleanupToken) await new BookingClient(request).delete(createdId, cleanupToken);
-    createdId = undefined;
+  const token = await test.step('authenticate', async () => {
+    const response = await api.auth();
+    expect(response.status()).toBe(HTTP_STATUS.OK);
+    const { token } = await response.json();
+    expect(token).toEqual(expect.any(String));
+    return token as string;
   });
 
-  test('auth → create → update → delete → booking is gone', async ({ request }) => {
-    const api = new BookingClient(request);
-    const original = newBooking();
+  const id = await test.step('create a booking', async () => {
+    const response = await api.create(original);
+    expect(response.status()).toBe(HTTP_STATUS.OK);
+    const body = await response.json();
+    expect(body.booking).toEqual(original);
+    cleanup.add(body.bookingid);
+    return body.bookingid as number;
+  });
 
-    const token = await test.step('authenticate as admin', async () => {
-      const res = await api.auth();
-      expect(res.status()).toBe(200);
-      const body = await res.json();
-      expect(body.token).toEqual(expect.any(String));
-      expect(body.token.length).toBeGreaterThan(0);
-      return body.token as string;
-    });
-    cleanupToken = token;
+  await test.step('booking can be read and found by name', async () => {
+    expect(await (await api.get(id)).json()).toEqual(original);
+    expect(await (await api.findIds(byName)).json()).toContainEqual({ bookingid: id });
+  });
 
-    const id = await test.step('create a booking', async () => {
-      const res = await api.create(original);
-      expect(res.status()).toBe(200);
-      const body = await res.json();
-      expect(body.bookingid).toEqual(expect.any(Number));
-      expect(body.booking).toEqual(original);
-      return body.bookingid as number;
-    });
-    createdId = id;
+  await test.step('update every field', async () => {
+    const response = await api.update(id, updated, token);
+    expect(response.status()).toBe(HTTP_STATUS.OK);
+    expect(await response.json()).toEqual(updated);
+    expect(await (await api.get(id)).json()).toEqual(updated);
+  });
 
-    await test.step('created booking is readable and findable by name', async () => {
-      const res = await api.get(id);
-      expect(res.status()).toBe(200);
-      expect(await res.json()).toEqual(original);
+  await test.step('delete the booking', async () => {
+    // The API answers 201 Created here (BUG-API-04), so check for any success code.
+    expect((await api.delete(id, token)).ok()).toBeTruthy();
+    cleanup.delete(id);
+  });
 
-      const search = await api.listIds({ firstname: original.firstname, lastname: original.lastname });
-      expect(await search.json()).toContainEqual({ bookingid: id });
-    });
-
-    const updated: Booking = {
-      ...original,
-      firstname: 'Updated',
-      totalprice: 275,
-      depositpaid: false,
-      bookingdates: { checkin: '2027-04-10', checkout: '2027-04-15' },
-      additionalneeds: 'Late checkout',
-    };
-
-    await test.step('update (PUT) every field', async () => {
-      const res = await api.update(id, updated, token);
-      expect(res.status()).toBe(200);
-      expect(await res.json()).toEqual(updated);
-    });
-
-    await test.step('update is persisted', async () => {
-      const res = await api.get(id);
-      expect(await res.json()).toEqual(updated);
-    });
-
-    await test.step('delete the booking', async () => {
-      const res = await api.delete(id, token);
-      // restful-booker answers 201 Created for a delete (see BUG-API-04); accept any 2xx here
-      // so the flow tests behaviour, and keep the status-code complaint in its own test.
-      expect(res.ok()).toBeTruthy();
-    });
-    createdId = undefined;
-
-    await test.step('booking no longer exists', async () => {
-      expect((await api.get(id)).status()).toBe(404);
-      const search = await api.listIds({ firstname: original.firstname, lastname: original.lastname });
-      expect(await search.json()).not.toContainEqual({ bookingid: id });
-    });
+  await test.step('booking no longer exists', async () => {
+    expect((await api.get(id)).status()).toBe(HTTP_STATUS.NOT_FOUND);
+    expect(await (await api.findIds(byName)).json()).not.toContainEqual({ bookingid: id });
   });
 });
