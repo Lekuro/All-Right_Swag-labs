@@ -1,0 +1,32 @@
+{
+  "name": "all-right_swag-labs",
+  "version": "1.0.0",
+  "private": true,
+  "description": "UI (saucedemo.com) and API (restful-booker) test suite on Playwright + TypeScript, written together with an AI agent",
+  "type": "commonjs",
+  "scripts": {
+    "test": "playwright test",
+    "test:ui": "playwright test --project=ui",
+    "test:api": "playwright test --project=api",
+    "test:headed": "playwright test --project=ui --headed",
+    "test:bugs": "cross-env SHOW_BUGS=1 playwright test --grep BUG-",
+    "test:generated": "playwright test --project=generated",
+    "report": "playwright show-report",
+    "typecheck": "tsc --noEmit",
+    "generate": "tsx generator/generate.ts"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Lekuro/All-Right_Swag-labs.git"
+  },
+  "license": "ISC",
+  "devDependencies": {
+    "@anthropic-ai/sdk": "^1.14.0",
+    "@playwright/test": "^1.65.1",
+    "@types/node": "^26.6.11",
+    "cross-env": "^10.1.0",
+    "dotenv": "^18.0.10",
+    "tsx": "^4.23.15",
+    "typescript": "^7.0.2"
+  }
+}
