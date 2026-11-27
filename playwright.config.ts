@@ -18,11 +18,10 @@ export default defineConfig({
   // and a retried pass is still reported as "flaky", so real failures stay visible.
   retries: isCI ? 1 : 0,
   workers: isCI ? 2 : undefined,
-  reporter: [
-    ['list'],
-    ['html', { open: 'never' }],
-    ['junit', { outputFile: 'test-results/junit.xml' }],
-  ],
+  // CI: each job writes a blob report; the "report" job merges them into one HTML report for GitHub Pages.
+  reporter: isCI
+    ? [['list'], ['github'], ['blob']]
+    : [['list'], ['html', { open: 'never' }]],
   use: {
     trace: 'retain-on-failure',
     screenshot: 'only-on-failure',

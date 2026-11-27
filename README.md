@@ -9,6 +9,11 @@ Test-automation assignment on **Playwright + TypeScript**, written together with
 - **CI:** GitHub Actions runs on every push; the HTML report is uploaded as an artifact
 - **Rules:** [TESTING_GUIDELINES.md](TESTING_GUIDELINES.md). Agent instructions: [CLAUDE.md](CLAUDE.md). AI log: [AI_WORKLOG.md](AI_WORKLOG.md)
 
+## Reports
+
+- **HTML report (GitHub Pages):** https://lekuro.github.io/All-Right_Swag-labs/ (the latest run on `main`, UI + API in one report)
+- **CI runs:** [GitHub Actions](https://github.com/Lekuro/All-Right_Swag-labs/actions/workflows/tests.yml). Each run page has a results summary, and the report is also attached as the `playwright-report` artifact.
+
 ## How to run
 
 Requires Node.js 20+.
@@ -38,8 +43,12 @@ bug report below. When a bug is fixed, its test starts passing under `test:bugs`
 **CI** ([.github/workflows/tests.yml](.github/workflows/tests.yml)) runs on `push`, `pull_request` and manually.
 Two parallel jobs (`ui`, `api`) each run typecheck and then the tests. Credentials come from repository secrets with the
 same names as in `.env.example`: `SAUCE_STANDARD_USER`, `SAUCE_LOCKED_OUT_USER`, `SAUCE_PASSWORD`, `BOOKER_USERNAME`,
-`BOOKER_PASSWORD`. Artifacts: `playwright-report-<project>` (HTML) and `test-results-<project>` (JUnit XML,
-traces, screenshots, videos of failures).
+`BOOKER_PASSWORD`. A third job merges both results into one HTML report (with traces, screenshots and videos of
+failures), adds JUnit XML, writes a pass/fail/skipped summary on the run page and uploads everything as the
+`playwright-report` artifact. On `main`, a fourth job publishes that report to GitHub Pages. Failed tests are also
+marked inline on the run page and in pull requests (`github` reporter).
+
+One-time setup for Pages: **Settings → Pages → Build and deployment → Source: GitHub Actions**.
 
 ## Project layout
 

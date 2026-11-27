@@ -8,3 +8,4 @@ playwright/.cache/
 .claude/settings.local.json
 
 playwright/.auth/
+all-blob-reports/
